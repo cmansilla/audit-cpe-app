@@ -1,0 +1,24 @@
+# Binarios compilados
+audit_cpe
+audit_cpe_app
+audit_cpe_windows.exe
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Reportes generados localmente
+*.xlsx
+*.csv
+
+# Datos de triaje local
+rules_memory.json
+.audit_cpe/
+
+# Sistema Operativo y editores
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/

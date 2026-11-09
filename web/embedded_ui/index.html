@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Auditor CPE - Sistema de Inventario y Triaje Contable</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Auditor CPE: Inventario y Triaje Contable</h1>
+        <div style="color: #94a3b8; font-size: 11px; margin-top: 2px;">
+          Escáner local ultra-rápido para comprobantes de pago (SUNAT & Invoices Internacionales)
+        </div>
+      </div>
+      <div style="display: flex; gap: 10px; align-items: center;">
+        <button class="btn btn-help" onclick="abrirGuia()" data-tooltip="Abrir guía interactiva con instrucciones paso a paso">
+          💡 Guía Rápida & Ayuda
+        </button>
+        <span class="badge-offline">100% Offline | Go Native</span>
+      </div>
+    </header>
+
+    <!-- Barra de Control y Configuración -->
+    <div class="control-bar">
+      <div class="input-group">
+        <label for="inputMiRUC">
+          Mi RUC Titular: 
+          <span class="tooltip-icon" data-tooltip="Comprobantes donde figuras como emisor se clasificarán como VENTAS (Ingresos); los de terceros como COMPRAS (Gastos).">ⓘ</span>
+        </label>
+        <input type="text" id="inputMiRUC" class="input-ruc" placeholder="10088894443" value="10088894443" data-tooltip="Ingresa tu RUC para separar Compras de Ventas automáticamente">
+      </div>
+      <div class="input-group flex-1">
+        <label for="inputRuta">
+          Ruta Directorio:
+          <span class="tooltip-icon" data-tooltip="Ruta de la carpeta con archivos PDF. Si se deja en blanco, escaneará la carpeta actual de trabajo.">ⓘ</span>
+        </label>
+        <input type="text" id="inputRuta" class="input-path" placeholder="C:\Ruta\Facturas (déjalo vacío para escanear muestras locales)" data-tooltip="Ruta a escanear. Vacío = carpeta actual / Comprobantes_Ejemplo">
+      </div>
+      <div class="actions-group">
+        <button class="btn btn-primary" id="btnEscanear" onclick="iniciarEscaneo()" data-tooltip="Inicia la extracción multihilo y auditoría automática de comprobantes">
+          ⚡ Iniciar Escaneo
+        </button>
+        <button class="btn btn-success" id="btnExportar" onclick="exportarExcel()" data-tooltip="Exporta un libro Excel corporativo con 4 hojas (Compras, Ventas, Proveedores, Materias)">
+          📊 Exportar a Excel
+        </button>
+      </div>
+    </div>
+
+    <!-- Barra de Progreso y Ticker en Tiempo Real (2 Líneas) -->
+    <div class="progress-box" id="boxProgreso">
+      <div class="progress-track">
+        <div class="progress-fill" id="progressBar" style="width: 0%;"></div>
+      </div>
+      <div class="ticker-container">
+        <div class="ticker-line ticker-line-1" id="logTickerLine1">▶ Estado: Listo para escanear</div>
+        <div class="ticker-line ticker-line-2" id="logTickerLine2">Progreso: 0 / 0 archivos (0.0%) | Velocidad: 0.0 docs/seg</div>
+      </div>
+    </div>
+
+    <!-- Panel de KPIs Interactivos (Filtros Clickeables con Tooltips) -->
+    <div class="kpi-grid">
+      <div class="kpi-card clickable" onclick="setFiltroRol('TODOS')" id="cardKpiTodos" data-tooltip="Clic para ver todos los comprobantes contables válidos">
+        <div class="kpi-title">Comprobantes Válidos</div>
+        <div class="kpi-value" id="kpiTotalDocs">0</div>
+        <div class="kpi-sub" id="kpiArchivosLeidos">0 archivos leídos</div>
+      </div>
+      <div class="kpi-card clickable" onclick="setFiltroRol('COMPRA')" id="cardKpiCompras" style="border-left: 4px solid #3b82f6;" data-tooltip="Clic para filtrar únicamente facturas de gastos y compras recibidas">
+        <div class="kpi-title" style="color: #60a5fa;">🛒 Mis Compras (Gastos)</div>
+        <div class="kpi-value" id="kpiTotalCompras">0</div>
+        <div class="kpi-sub" id="kpiGastoSub">S/ 0.00 | $ 0.00</div>
+      </div>
+      <div class="kpi-card clickable" onclick="setFiltroRol('VENTA')" id="cardKpiVentas" style="border-left: 4px solid #10b981;" data-tooltip="Clic para filtrar únicamente comprobantes de ingresos emitidos por tu RUC">
+        <div class="kpi-title" style="color: #34d399;">💰 Mis Ventas (Ingresos)</div>
+        <div class="kpi-value" id="kpiTotalVentas">0</div>
+        <div class="kpi-sub" id="kpiIngresoSub">S/ 0.00 | $ 0.00</div>
+      </div>
+      <div class="kpi-card clickable" onclick="cambiarPestana('tab2')" data-tooltip="Clic para ver la lista de empresas y proveedores únicos identificados">
+        <div class="kpi-title">Proveedores Únicos</div>
+        <div class="kpi-value" id="kpiProveedores">0</div>
+        <div class="kpi-sub">Empresas identificadas</div>
+      </div>
+      <div class="kpi-card clickable" onclick="setFiltroRol('ALERTAS')" style="border-left: 4px solid #f59e0b;" data-tooltip="Clic para filtrar comprobantes con alertas SPOT (>S/700) o Bancarización obligatoria">
+        <div class="kpi-title" style="color: #fbbf24;">⚠️ Alertas Fiscales</div>
+        <div class="kpi-value" id="kpiAlertasTotal">0</div>
+        <div class="kpi-sub" id="kpiAlertasSub">SPOT / Bancarización</div>
+      </div>
+      <div class="kpi-card clickable" onclick="cambiarPestana('tab4')" style="border-left: 4px solid #ef4444;" data-tooltip="Clic para abrir la bandeja de triaje y clasificar documentos desconocidos">
+        <div class="kpi-title" style="color: #f87171;">Pendientes Triaje</div>
+        <div class="kpi-value" style="color: #fca5a5;" id="kpiTriage">0</div>
+        <div class="kpi-sub" style="color: #f87171;">Requieren revisión</div>
+      </div>
+    </div>
+
+    <!-- Pestañas de Navegación -->
+    <div class="tabs">
+      <button class="tab-btn active" id="tabBtn1" onclick="cambiarPestana('tab1')">1. Inventario Detallado</button>
+      <button class="tab-btn" id="tabBtn2" onclick="cambiarPestana('tab2')">2. Resumen por Proveedor</button>
+      <button class="tab-btn" id="tabBtn3" onclick="cambiarPestana('tab3')">3. Resumen por Materia / Rubro</button>
+      <button class="tab-btn" id="tabBtn4" onclick="cambiarPestana('tab4')">4. Bandeja de Triaje <span id="badgeTriageCount" style="color:#fbbf24;">(0)</span></button>
+    </div>
+
+    <!-- PESTAÑA 1: INVENTARIO GENERAL -->
+    <div id="tab1" class="tab-content">
+      <!-- Barra de Filtros y Búsqueda -->
+      <div class="toolbar-filtros">
+        <div class="btn-group-filtros">
+          <button class="btn-filtro active" id="btnFiltroTodos" onclick="setFiltroRol('TODOS')" data-tooltip="Ver todos los comprobantes">● Todos</button>
+          <button class="btn-filtro" id="btnFiltroCompras" onclick="setFiltroRol('COMPRA')" data-tooltip="Filtrar sólo facturas y compras recibidas">🛒 Compras (Gastos)</button>
+          <button class="btn-filtro" id="btnFiltroVentas" onclick="setFiltroRol('VENTA')" data-tooltip="Filtrar comprobantes emitidos por tu RUC">💰 Ventas (Ingresos)</button>
+          <button class="btn-filtro" id="btnFiltroAlertas" onclick="setFiltroRol('ALERTAS')" data-tooltip="Filtrar operaciones con alertas tributarias SUNAT">⚠️ Con Alertas Fiscales</button>
+        </div>
+        <div class="filtro-derecha">
+          <input type="text" id="filtroTexto" class="filter-box" placeholder="Buscar por RUC, razón social, serie..." oninput="onCambioFiltroTexto()" data-tooltip="Búsqueda instantánea en tiempo real">
+          <div class="select-wrapper">
+            <label style="font-size: 11px; color:#94a3b8;">Mostrar:</label>
+            <select id="selectPaginacion" onchange="onCambioFilasPorPagina()" class="select-pag" data-tooltip="Cantidad de registros por página">
+              <option value="25" selected>25 filas</option>
+              <option value="50">50 filas</option>
+              <option value="100">100 filas</option>
+              <option value="0">Todos</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabla de Datos -->
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 40px; text-align: center;">#</th>
+              <th>Rol</th>
+              <th>Tipo Comprobante</th>
+              <th>Serie/N°</th>
+              <th>Emisor / Razón Social</th>
+              <th>RUC / ID</th>
+              <th>Giro Comercial</th>
+              <th>Materia de Gasto</th>
+              <th>Fecha</th>
+              <th style="text-align: right;">Total</th>
+              <th>Alertas Fiscales</th>
+              <th style="text-align: center;">Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyInventario">
+            <tr><td colspan="12" style="text-align: center; color: #64748b; padding: 30px;">Presione 'Iniciar Escaneo' para analizar comprobantes.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Barra de Navegación de Paginación -->
+      <div class="pagination-bar" id="paginationBar">
+        <div class="pagination-info" id="lblInfoPaginacion">Mostrando 0 registros</div>
+        <div class="pagination-controls">
+          <button class="page-btn" id="btnPageFirst" onclick="irAPagina(1)" title="Primera página">⏮</button>
+          <button class="page-btn" id="btnPagePrev" onclick="cambiarPaginaRelativa(-1)" title="Página anterior">◀ Anterior</button>
+          <span class="page-current" id="lblPaginaActual">Página 1 de 1</span>
+          <button class="page-btn" id="btnPageNext" onclick="cambiarPaginaRelativa(1)" title="Página siguiente">Siguiente ▶</button>
+          <button class="page-btn" id="btnPageLast" onclick="irAUltimaPagina()" title="Última página">⏭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PESTAÑA 2: PROVEEDORES -->
+    <div id="tab2" class="tab-content" style="display:none;">
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 40px; text-align: center;">#</th>
+              <th>RUC / ID</th>
+              <th>Proveedor / Razón Social</th>
+              <th>Giro Principal</th>
+              <th>Materias Contratadas</th>
+              <th style="text-align:center;">Cant. Comprobantes</th>
+              <th style="text-align:right;">Total Acumulado (PEN)</th>
+              <th style="text-align:right;">Total Acumulado (USD)</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyProveedores">
+            <tr><td colspan="8" style="text-align: center; color: #64748b; padding: 30px;">Sin datos aún.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- PESTAÑA 3: MATERIAS -->
+    <div id="tab3" class="tab-content" style="display:none;">
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 40px; text-align: center;">#</th>
+              <th>Materia / Rubro de Gasto</th>
+              <th style="text-align:center;">Cant. Facturas</th>
+              <th style="text-align:right;">Gasto Total (PEN)</th>
+              <th style="text-align:right;">Gasto Total (USD)</th>
+              <th style="text-align:right;">% Participación</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyMaterias">
+            <tr><td colspan="6" style="text-align: center; color: #64748b; padding: 30px;">Sin datos aún.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- PESTAÑA 4: TRIAJE ASISTIDO -->
+    <div id="tab4" class="tab-content" style="display:none;">
+      <div class="triage-container">
+        <!-- Lista de Desconocidos -->
+        <div class="triage-list" id="listaTriaje">
+          <div style="color: #94a3b8; text-align: center; padding: 20px;">No hay documentos pendientes de triaje.</div>
+        </div>
+
+        <!-- Visor Embebido y Acciones -->
+        <div class="triage-viewer">
+          <div style="padding: 10px; background: #0f172a; border-bottom: 1px solid #334155; font-size: 11px; display: flex; justify-content: space-between;">
+            <span id="lblVisorDoc">Seleccione un archivo para previsualizar</span>
+            <a href="#" id="lnkAbrirExterno" target="_blank" style="color: #38bdf8; display: none;">Abrir en ventana nueva</a>
+          </div>
+          <iframe id="iframePDF" class="viewer-frame" src="about:blank"></iframe>
+          <div class="triage-actions" id="panelAccionesTriaje" style="display:none;">
+            <span style="color: #cbd5e1; font-weight: 600; width: 100%; font-size: 11px;">Clasificar como:</span>
+            <button class="btn-action" onclick="resolverTriaje('Factura Electrónica')">📄 Factura</button>
+            <button class="btn-action" onclick="resolverTriaje('Boleta de Venta')">🧾 Boleta</button>
+            <button class="btn-action" onclick="resolverTriaje('Recibo por Honorarios')">💼 Honorarios (RHE)</button>
+            <button class="btn-action" onclick="resolverTriaje('Nota de Crédito')">🔄 Nota de Crédito</button>
+            <button class="btn-action" onclick="resolverTriaje('Commercial Invoice')">🌐 Commercial Invoice</button>
+            <button class="btn-action" style="background:#831843;" onclick="resolverTriaje('No Contable / Descartado')">🚫 Descartar (No Contable)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: GUÍA RÁPIDA DE USO & AYUDA -->
+  <div id="modalGuia" class="modal-overlay" onclick="cerrarGuiaSiClickFuera(event)">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2>📖 Guía Rápida: Auditor CPE</h2>
+        <button class="modal-close-btn" onclick="cerrarGuia()">✖</button>
+      </div>
+      <div class="modal-body">
+        <div class="guide-step">
+          <div class="step-num">1</div>
+          <div class="step-content">
+            <h4>Configura "Mi RUC Titular"</h4>
+            <p>Ingresa tu número de RUC (por defecto <code>10088894443</code>). Todo comprobante donde figures como emisor será catalogado automáticamente como <b>VENTA (Ingreso)</b>; las facturas de tus proveedores serán <b>COMPRAS (Gasto)</b>.</p>
+          </div>
+        </div>
+
+        <div class="guide-step">
+          <div class="step-num">2</div>
+          <div class="step-content">
+            <h4>Selecciona el Directorio y Escanea</h4>
+            <p>Escribe la ruta de la carpeta con tus archivos PDF. Si dejas el campo en blanco, escaneará la carpeta actual y la subcarpeta <code>Comprobantes_Ejemplo</code>. Pulsa <b>"⚡ Iniciar Escaneo"</b> para procesar cientos de documentos por segundo con vista previa en vivo.</p>
+          </div>
+        </div>
+
+        <div class="guide-step">
+          <div class="step-num">3</div>
+          <div class="step-content">
+            <h4>Filtros Instantáneos y Tarjetas Clickeables</h4>
+            <p>Haz clic en las tarjetas de arriba (<b>Compras</b>, <b>Ventas</b> o <b>Alertas Fiscales</b>) para filtrar la tabla en un milisegundo. Puedes ajustar cuántas filas ver por página (25, 50, 100 o Todas).</p>
+          </div>
+        </div>
+
+        <div class="guide-step">
+          <div class="step-num">4</div>
+          <div class="step-content">
+            <h4>Alertas Tributarias Automáticas</h4>
+            <p>El sistema audita dos normativas clave:
+              <br>• <b>⚠️ SPOT Detracción:</b> Operaciones superiores a S/ 700 sujetas a pago de detracción SUNAT.
+              <br>• <b>🏦 Bancarización Obligatoria:</b> Pagos mayores a S/ 3,500 o $1,000 USD (Ley 28194) que requieren medio de pago bancario.
+            </p>
+          </div>
+        </div>
+
+        <div class="guide-step">
+          <div class="step-num">5</div>
+          <div class="step-content">
+            <h4>Exporta a Excel Corporativo Multi-Hoja</h4>
+            <p>Pulsa <b>"📊 Exportar a Excel"</b> para obtener un archivo <code>.xlsx</code> estructurado con 4 hojas independientes: <i>Registro_Compras</i>, <i>Registro_Ventas</i>, <i>Resumen_Proveedores</i> y <i>Resumen_Materias</i> con correlativos y totales calculados.</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="cerrarGuia()">¡Entendido, empezar a usar!</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
