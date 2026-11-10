@@ -73,6 +73,8 @@ type EstadoEscaneo struct {
 	TotalComprobantes  int     `json:"total_comprobantes"`
 	TotalDesconocidos  int     `json:"total_desconocidos"`
 	TotalDuplicados    int     `json:"total_duplicados"`
+	TotalOmitidos      int     `json:"total_omitidos"`
+	EsModoCloud        bool    `json:"es_modo_cloud"`
 	TotalCompras       int     `json:"total_compras"`
 	TotalVentas        int     `json:"total_ventas"`
 	TotalGastoPEN      float64 `json:"total_gasto_pen"`
@@ -85,6 +87,14 @@ type EstadoEscaneo struct {
 	Porcentaje         float64 `json:"porcentaje"`
 	VelocidadDocsSeg   float64 `json:"velocidad_docs_seg"`
 	MiRUC              string  `json:"mi_ruc"`
+}
+
+// IncidenciaArchivo reporta problemas de lectura (nube, timeout, corrupto, etc.)
+type IncidenciaArchivo struct {
+	Ruta          string `json:"ruta"`
+	NombreArchivo string `json:"nombre_archivo"`
+	Motivo        string `json:"motivo"`
+	TipoError     string `json:"tipo_error"` // "CLOUD_TIMEOUT", "CORRUPTO", "ACCESO_DENEGADO"
 }
 
 // ReglasMemoria estructura la persistencia de decisiones del usuario.

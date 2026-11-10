@@ -3,10 +3,10 @@ package core
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -15,23 +15,29 @@ import (
 	"audit_cpe_app/models"
 )
 
-// MotorEscaneo orquesta la exploración multihilo y el análisis contable.
+// MotorEscaneo orquesta la exploración multihilo y el análisis contable resiliente.
 type MotorEscaneo struct {
-	extractor     *ExtractorCPE
-	clasificador  *ClasificadorGiro
-	estado        models.EstadoEscaneo
-	mu            sync.RWMutex
-	hashesVistos  map[string]bool
-	docsPorCodigo map[string]int // RUC+Numero -> Conteo de comprobantes
+	extractor           *ExtractorCPE
+	clasificador        *ClasificadorGiro
+	estado              models.EstadoEscaneo
+	mu                  sync.RWMutex
+	hashesVistos        map[string]bool
+	docsPorCodigo       map[string]int // RUC+Numero -> Conteo de comprobantes
+	comprobantesValidos []*models.Comprobante
+	incidencias         []*models.IncidenciaArchivo
+	cancelChan          chan struct{}
+	cancelOnce          sync.Once
 }
 
 // NuevoMotorEscaneo inicializa el motor con los núcleos disponibles del sistema.
 func NuevoMotorEscaneo(extractor *ExtractorCPE, clasificador *ClasificadorGiro) *MotorEscaneo {
 	return &MotorEscaneo{
-		extractor:     extractor,
-		clasificador:  clasificador,
-		hashesVistos:  make(map[string]bool),
-		docsPorCodigo: make(map[string]int),
+		extractor:           extractor,
+		clasificador:        clasificador,
+		hashesVistos:        make(map[string]bool),
+		docsPorCodigo:       make(map[string]int),
+		comprobantesValidos: make([]*models.Comprobante, 0),
+		incidencias:         make([]*models.IncidenciaArchivo, 0),
 	}
 }
 
@@ -42,13 +48,61 @@ func (m *MotorEscaneo) ObtenerEstado() models.EstadoEscaneo {
 	return m.estado
 }
 
-// EscanearDirectorio recorre la ruta dada y procesa los PDFs concurrentemente.
+// Cancelar aborta el escaneo en progreso conservando los resultados procesados hasta el momento.
+func (m *MotorEscaneo) Cancelar() {
+	m.cancelOnce.Do(func() {
+		if m.cancelChan != nil {
+			close(m.cancelChan)
+		}
+	})
+}
+
+// ObtenerResultadosParciales devuelve los comprobantes, incidencias y resúmenes procesados hasta ahora.
+func (m *MotorEscaneo) ObtenerResultadosParciales() ([]*models.Comprobante, []*models.IncidenciaArchivo, []*models.ResumenProveedor, []*models.ResumenMateria) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	docs := make([]*models.Comprobante, len(m.comprobantesValidos))
+	copy(docs, m.comprobantesValidos)
+
+	incs := make([]*models.IncidenciaArchivo, len(m.incidencias))
+	copy(incs, m.incidencias)
+
+	provs := m.consolidarProveedores(docs)
+	mats := m.consolidarMaterias(docs)
+	return docs, incs, provs, mats
+}
+
+// esRutaCloud determina si la ruta pertenece a una unidad virtualizada en la nube o sincronizada.
+func esRutaCloud(ruta string) bool {
+	r := strings.ToLower(ruta)
+	cloudKeywords := []string{
+		"box", "onedrive", "google drive", "dropbox",
+		"icloud", "clouddrive", "sharepoint", "nextcloud",
+		"descargas", "downloads", "desktop", "escritorio", "documentos", "documents",
+	}
+	for _, kw := range cloudKeywords {
+		if strings.Contains(r, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// EscanearDirectorio recorre la ruta dada y procesa los PDFs concurrentemente de forma resiliente.
 func (m *MotorEscaneo) EscanearDirectorio(rutaBase string, miRUC string) ([]*models.Comprobante, []*models.ResumenProveedor, []*models.ResumenMateria, error) {
+	esCloud := esRutaCloud(rutaBase)
+
 	m.mu.Lock()
+	m.cancelChan = make(chan struct{})
+	m.cancelOnce = sync.Once{}
+	m.comprobantesValidos = make([]*models.Comprobante, 0)
+	m.incidencias = make([]*models.IncidenciaArchivo, 0)
 	m.estado = models.EstadoEscaneo{
-		EnProgreso: true,
-		Mensaje:    "Buscando archivos PDF en el directorio...",
-		MiRUC:      miRUC,
+		EnProgreso:  true,
+		Mensaje:     "Buscando archivos PDF en el directorio...",
+		MiRUC:       miRUC,
+		EsModoCloud: esCloud,
 	}
 	m.hashesVistos = make(map[string]bool)
 	m.docsPorCodigo = make(map[string]int)
@@ -84,116 +138,200 @@ func (m *MotorEscaneo) EscanearDirectorio(rutaBase string, miRUC string) ([]*mod
 	tInicio := time.Now()
 	m.mu.Lock()
 	m.estado.TotalArchivos = len(rutasPDF)
-	m.estado.Mensaje = "Procesando documentos con motor multihilo..."
+	if esCloud {
+		m.estado.Mensaje = "Modo Nube Activo (Box/OneDrive): procesamiento controlado para prevenir bloqueos..."
+	} else {
+		m.estado.Mensaje = "Procesando documentos con motor multihilo optimizado..."
+	}
 	m.mu.Unlock()
 
-	// 2. Procesamiento concurrente con Worker Pool en Go
-	numWorkers := runtime.NumCPU() * 2
-	if numWorkers < 4 {
-		numWorkers = 4
+	// 2. Procesamiento concurrente resiliente (2 hilos en nube para no colapsar Box, 4 en local)
+	numWorkers := 4
+	if esCloud {
+		numWorkers = 2
 	}
 
 	jobs := make(chan string, len(rutasPDF))
-	results := make(chan *models.Comprobante, len(rutasPDF))
-
 	var wg sync.WaitGroup
+
 	for w := 0; w < numWorkers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for r := range jobs {
-				m.mu.Lock()
-				m.estado.ArchivoActual = r
-				m.mu.Unlock()
+			for {
+				select {
+				case <-m.cancelChan:
+					return
+				case r, ok := <-jobs:
+					if !ok {
+						return
+					}
 
-				doc, err := m.procesarArchivo(r)
+					m.mu.Lock()
+					m.estado.ArchivoActual = r
+					m.mu.Unlock()
 
-				m.mu.Lock()
-				m.estado.ArchivosProcesados++
-				if m.estado.TotalArchivos > 0 {
-					m.estado.Porcentaje = (float64(m.estado.ArchivosProcesados) / float64(m.estado.TotalArchivos)) * 100.0
-				}
-				secs := time.Since(tInicio).Seconds()
-				if secs > 0 {
-					m.estado.VelocidadDocsSeg = float64(m.estado.ArchivosProcesados) / secs
-				}
-				m.mu.Unlock()
+					// Detección de archivos solo-nube en Windows (offline)
+					if EsArchivoSoloNube(r) {
+						m.mu.Lock()
+						m.incidencias = append(m.incidencias, &models.IncidenciaArchivo{
+							Ruta:          r,
+							NombreArchivo: filepath.Base(r),
+							Motivo:        "Archivo en la nube no descargado (Offline / Box / OneDrive). Requiere 'Make Available Offline' o descargar en ZIP.",
+							TipoError:     "CLOUD_OFFLINE",
+						})
+						m.estado.TotalOmitidos++
+						m.estado.ArchivosProcesados++
+						if m.estado.TotalArchivos > 0 {
+							m.estado.Porcentaje = (float64(m.estado.ArchivosProcesados) / float64(m.estado.TotalArchivos)) * 100.0
+						}
+						m.mu.Unlock()
+						continue
+					}
 
-				if err == nil && doc != nil {
-					results <- doc
-				} else {
-					results <- nil
+					// Timeout estricto de 4 segundos (5 segundos en cloud) y protección contra panics
+					timeoutDur := 4 * time.Second
+					if esCloud {
+						timeoutDur = 5 * time.Second
+					}
+
+					type resArchivo struct {
+						doc *models.Comprobante
+						err error
+					}
+					chRes := make(chan resArchivo, 1)
+
+					go func(rutaDoc string) {
+						defer func() {
+							if rec := recover(); rec != nil {
+								chRes <- resArchivo{nil, fmt.Errorf("error crítico en estructura PDF: %v", rec)}
+							}
+						}()
+						d, e := m.procesarArchivo(rutaDoc)
+						chRes <- resArchivo{d, e}
+					}(r)
+
+					var doc *models.Comprobante
+					var errProc error
+					var omitido bool
+
+					select {
+					case <-m.cancelChan:
+						return
+					case res := <-chRes:
+						doc = res.doc
+						errProc = res.err
+					case <-time.After(timeoutDur):
+						omitido = true
+						m.mu.Lock()
+						m.incidencias = append(m.incidencias, &models.IncidenciaArchivo{
+							Ruta:          r,
+							NombreArchivo: filepath.Base(r),
+							Motivo:        "Tiempo de lectura agotado (>4s). Archivo retenido por Box/OneDrive o bloqueado por sincronización.",
+							TipoError:     "CLOUD_TIMEOUT",
+						})
+						m.estado.TotalOmitidos++
+						m.mu.Unlock()
+					}
+
+					m.mu.Lock()
+					m.estado.ArchivosProcesados++
+					if m.estado.TotalArchivos > 0 {
+						m.estado.Porcentaje = (float64(m.estado.ArchivosProcesados) / float64(m.estado.TotalArchivos)) * 100.0
+					}
+					secs := time.Since(tInicio).Seconds()
+					if secs > 0 {
+						m.estado.VelocidadDocsSeg = float64(m.estado.ArchivosProcesados) / secs
+					}
+					m.mu.Unlock()
+
+					if omitido {
+						continue
+					}
+
+					if errProc != nil {
+						m.mu.Lock()
+						m.incidencias = append(m.incidencias, &models.IncidenciaArchivo{
+							Ruta:          r,
+							NombreArchivo: filepath.Base(r),
+							Motivo:        "Error al leer PDF: " + errProc.Error(),
+							TipoError:     "READ_ERROR",
+						})
+						m.mu.Unlock()
+						continue
+					}
+
+					if doc != nil && doc.Tipo != models.TipoNoContable {
+						m.mu.Lock()
+						doc.ID = len(m.comprobantesValidos) + 1
+
+						// Rol Operación
+						if miRUC != "" && (doc.RUCEmisor == miRUC || strings.Contains(strings.ToUpper(doc.RazonSocial), "MANSILLA")) {
+							doc.RolOperacion = "VENTA"
+						} else {
+							doc.RolOperacion = "COMPRA"
+						}
+
+						m.comprobantesValidos = append(m.comprobantesValidos, doc)
+
+						if doc.Tipo == models.TipoDesconocido {
+							m.estado.TotalDesconocidos++
+						} else {
+							m.estado.TotalComprobantes++
+						}
+						if doc.EsDuplicado {
+							m.estado.TotalDuplicados++
+						} else {
+							if doc.RolOperacion == "VENTA" {
+								m.estado.TotalVentas++
+								if doc.Moneda == "USD" {
+									m.estado.TotalIngresoUSD += doc.Total
+								} else {
+									m.estado.TotalIngresoPEN += doc.Total
+								}
+							} else {
+								m.estado.TotalCompras++
+								if doc.Moneda == "USD" {
+									m.estado.TotalGastoUSD += doc.Total
+								} else {
+									m.estado.TotalGastoPEN += doc.Total
+								}
+							}
+						}
+						m.mu.Unlock()
+					}
 				}
 			}
 		}()
 	}
 
 	for _, r := range rutasPDF {
-		jobs <- r
+		select {
+		case <-m.cancelChan:
+			break
+		case jobs <- r:
+		}
 	}
 	close(jobs)
 
 	wg.Wait()
-	close(results)
-
-	// 3. Recopilar y consolidar resultados
-	var comprobantesValidos []*models.Comprobante
-	idSeq := 1
-
-	for doc := range results {
-		if doc == nil || doc.Tipo == models.TipoNoContable {
-			continue
-		}
-
-		doc.ID = idSeq
-		idSeq++
-		comprobantesValidos = append(comprobantesValidos, doc)
-
-		// Diferenciación de rol: Venta (si soy emisor) vs Compra (gasto)
-		if miRUC != "" && (doc.RUCEmisor == miRUC || strings.Contains(strings.ToUpper(doc.RazonSocial), "MANSILLA")) {
-			doc.RolOperacion = "VENTA"
-		} else {
-			doc.RolOperacion = "COMPRA"
-		}
-
-		m.mu.Lock()
-		if doc.Tipo == models.TipoDesconocido {
-			m.estado.TotalDesconocidos++
-		} else {
-			m.estado.TotalComprobantes++
-		}
-		if doc.EsDuplicado {
-			m.estado.TotalDuplicados++
-		} else {
-			if doc.RolOperacion == "VENTA" {
-				m.estado.TotalVentas++
-				if doc.Moneda == "USD" {
-					m.estado.TotalIngresoUSD += doc.Total
-				} else {
-					m.estado.TotalIngresoPEN += doc.Total
-				}
-			} else {
-				m.estado.TotalCompras++
-				if doc.Moneda == "USD" {
-					m.estado.TotalGastoUSD += doc.Total
-				} else {
-					m.estado.TotalGastoPEN += doc.Total
-				}
-			}
-		}
-		m.mu.Unlock()
-	}
-
-	// 4. Generar Consolidados por Proveedor y Materia
-	proveedores := m.consolidarProveedores(comprobantesValidos)
-	materias := m.consolidarMaterias(comprobantesValidos)
 
 	m.mu.Lock()
 	m.estado.EnProgreso = false
-	m.estado.Mensaje = "Escaneo completado satisfactoriamente."
+	select {
+	case <-m.cancelChan:
+		m.estado.Mensaje = "Escaneo detenido por el usuario. Resultados conservados."
+	default:
+		m.estado.Mensaje = "Escaneo completado satisfactoriamente."
+	}
+	docs := make([]*models.Comprobante, len(m.comprobantesValidos))
+	copy(docs, m.comprobantesValidos)
 	m.mu.Unlock()
 
-	return comprobantesValidos, proveedores, materias, nil
+	proveedores := m.consolidarProveedores(docs)
+	materias := m.consolidarMaterias(docs)
+
+	return docs, proveedores, materias, nil
 }
 
 // procesarArchivo extrae datos y calcula el hash criptográfico SHA-256.

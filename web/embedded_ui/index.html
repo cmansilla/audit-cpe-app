@@ -23,6 +23,13 @@
       </div>
     </header>
 
+    <!-- Banner Informativo para Box / OneDrive -->
+    <div id="bannerCloud" style="background: rgba(30, 58, 138, 0.4); border: 1px solid #1d4ed8; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; font-size: 12px; color: #93c5fd; display: flex; align-items: center; justify-content: space-between;">
+      <div>
+        <span>☁️ <b>Protección Cloud (Box / OneDrive) Activa:</b> El sistema procesa con timeout estricto de 4s por documento para evitar bloqueos por archivos en la nube. Si deseas velocidad instantánea (5 seg), descarga la carpeta como ZIP desde Box Web y descomprímela en tu disco local.</span>
+      </div>
+    </div>
+
     <!-- Barra de Control y Configuración -->
     <div class="control-bar">
       <div class="input-group">
@@ -42,6 +49,9 @@
       <div class="actions-group">
         <button class="btn btn-primary" id="btnEscanear" onclick="iniciarEscaneo()" data-tooltip="Inicia la extracción multihilo y auditoría automática de comprobantes">
           ⚡ Iniciar Escaneo
+        </button>
+        <button class="btn btn-danger" id="btnDetener" onclick="detenerEscaneo()" style="display:none;" data-tooltip="Detiene el escaneo inmediatamente y conserva los comprobantes procesados">
+          🛑 Detener
         </button>
         <button class="btn btn-success" id="btnExportar" onclick="exportarExcel()" data-tooltip="Exporta un libro Excel corporativo con 4 hojas (Compras, Ventas, Proveedores, Materias)">
           📊 Exportar a Excel
@@ -92,6 +102,11 @@
         <div class="kpi-value" style="color: #fca5a5;" id="kpiTriage">0</div>
         <div class="kpi-sub" style="color: #f87171;">Requieren revisión</div>
       </div>
+      <div class="kpi-card clickable" onclick="cambiarPestana('tab5')" style="border-left: 4px solid #a855f7;" data-tooltip="Clic para ver archivos omitidos por estar en la nube o bloqueados">
+        <div class="kpi-title" style="color: #c084fc;">☁️ Omitidos / Nube</div>
+        <div class="kpi-value" style="color: #e9d5ff;" id="kpiOmitidos">0</div>
+        <div class="kpi-sub" style="color: #c084fc;" id="kpiOmitidosSub">Sin descargar</div>
+      </div>
     </div>
 
     <!-- Pestañas de Navegación -->
@@ -100,6 +115,7 @@
       <button class="tab-btn" id="tabBtn2" onclick="cambiarPestana('tab2')">2. Resumen por Proveedor</button>
       <button class="tab-btn" id="tabBtn3" onclick="cambiarPestana('tab3')">3. Resumen por Materia / Rubro</button>
       <button class="tab-btn" id="tabBtn4" onclick="cambiarPestana('tab4')">4. Bandeja de Triaje <span id="badgeTriageCount" style="color:#fbbf24;">(0)</span></button>
+      <button class="tab-btn" id="tabBtn5" onclick="cambiarPestana('tab5')">5. Archivos Omitidos / Nube <span id="badgeOmitidosCount" style="color:#c084fc;">(0)</span></button>
     </div>
 
     <!-- PESTAÑA 1: INVENTARIO GENERAL -->
@@ -233,6 +249,36 @@
             <button class="btn-action" style="background:#831843;" onclick="resolverTriaje('No Contable / Descartado')">🚫 Descartar (No Contable)</button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- PESTAÑA 5: ARCHIVOS OMITIDOS / NUBE -->
+    <div id="tab5" class="tab-content" style="display:none;">
+      <div style="background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 16px; margin-bottom: 15px;">
+        <h3 style="color: #f1f5f9; font-size: 14px; margin-bottom: 8px;">ℹ️ ¿Por qué se omitieron estos archivos?</h3>
+        <p style="color: #94a3b8; font-size: 12px; line-height: 1.6;">
+          Estos archivos PDF están en tu carpeta sincronizada de <b>Box</b> o <b>OneDrive</b> pero <b>no están descargados localmente en tu disco físico</b> (están solo en la nube) o el tiempo de respuesta superó el límite de seguridad de 4 segundos.
+          <br><br>
+          <b>Pasos sencillos para resolverlo (Sin permisos de administrador):</b>
+          <br>1. <b>En Box Drive:</b> En el Explorador de Windows, ve a la carpeta de facturas, haz clic derecho y selecciona <b>"Make Available Offline"</b> (Tener disponible sin conexión).
+          <br>2. <b>Por Web (Recomendado):</b> Entra a Box en tu navegador con tu usuario habitual, haz clic en los <code>(...)</code> de la carpeta y elige <b>"Descargar"</b> (.zip). Descomprime el archivo y vuelve a escanear esa carpeta.
+        </p>
+      </div>
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 40px; text-align: center;">#</th>
+              <th>Nombre de Archivo</th>
+              <th>Tipo de Incidencia</th>
+              <th>Motivo Detallado</th>
+              <th>Ruta del Archivo</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyOmitidos">
+            <tr><td colspan="5" style="text-align: center; color: #64748b; padding: 30px;">No hay archivos omitidos.</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </div>

@@ -1,11 +1,13 @@
 let docsData = [];
 let provsData = [];
 let matsData = [];
+let incidenciasData = [];
 let selectedTriageDoc = null;
 let filtroRol = 'TODOS'; // 'TODOS' | 'COMPRA' | 'VENTA' | 'ALERTAS'
 let paginaActual = 1;
 let filasPorPagina = 25;
 let pollingInterval = null;
+let lastResultsFetchTime = 0;
 
 document.addEventListener('DOMContentLoaded', async () => {
   await cargarConfiguracion();
@@ -33,17 +35,24 @@ function cambiarPestana(tabId) {
   if (tabId === 'tab2') document.getElementById('tabBtn2').classList.add('active');
   if (tabId === 'tab3') document.getElementById('tabBtn3').classList.add('active');
   if (tabId === 'tab4') document.getElementById('tabBtn4').classList.add('active');
+  if (tabId === 'tab5') document.getElementById('tabBtn5').classList.add('active');
 }
 
 async function iniciarEscaneo() {
   const ruta = document.getElementById('inputRuta').value.trim();
   const miRUC = document.getElementById('inputMiRUC').value.trim();
   const btn = document.getElementById('btnEscanear');
+  const btnDetener = document.getElementById('btnDetener');
   btn.innerText = '⏳ Escaneando...';
   btn.disabled = true;
+  if (btnDetener) {
+    btnDetener.style.display = 'inline-block';
+    btnDetener.disabled = false;
+    btnDetener.innerText = '🛑 Detener';
+  }
 
   document.getElementById('progressBar').style.width = '0%';
-  document.getElementById('logTickerLine1').innerText = '▶ Iniciando exploración multihilo de directorios...';
+  document.getElementById('logTickerLine1').innerText = '▶ Iniciando exploración multihilo resiliente...';
   document.getElementById('logTickerLine2').innerText = 'Progreso: 0 / Calculando... | Velocidad: 0.0 docs/seg';
 
   try {
@@ -57,17 +66,33 @@ async function iniciarEscaneo() {
       alert('Error en escaneo: ' + data.error);
       btn.innerText = '⚡ Iniciar Escaneo';
       btn.disabled = false;
+      if (btnDetener) btnDetener.style.display = 'none';
       return;
     }
 
     // Polling en tiempo real del progreso cada 150ms
     if (pollingInterval) clearInterval(pollingInterval);
+    lastResultsFetchTime = Date.now();
     pollingInterval = setInterval(monitorearProgreso, 150);
 
   } catch (e) {
     alert('Fallo de conexión local: ' + e);
     btn.innerText = '⚡ Iniciar Escaneo';
     btn.disabled = false;
+    if (btnDetener) btnDetener.style.display = 'none';
+  }
+}
+
+async function detenerEscaneo() {
+  const btnDetener = document.getElementById('btnDetener');
+  if (btnDetener) {
+    btnDetener.innerText = '⏳ Deteniendo...';
+    btnDetener.disabled = true;
+  }
+  try {
+    await fetch('/api/cancel', { method: 'POST' });
+  } catch (e) {
+    console.error('Error solicitando cancelación:', e);
   }
 }
 
@@ -91,8 +116,16 @@ async function monitorearProgreso() {
     const speed = (estado.velocidad_docs_seg || 0).toFixed(1);
     const validos = estado.total_comprobantes || 0;
     const triage = estado.total_desconocidos || 0;
+    const omitidos = estado.total_omitidos || 0;
     document.getElementById('logTickerLine2').innerText =
-      `Progreso: ${proc} / ${total} (${pct.toFixed(1)}%) | Velocidad: ${speed} docs/seg | CPE Válidos: ${validos} | Triaje: ${triage}`;
+      `Progreso: ${proc} / ${total} (${pct.toFixed(1)}%) | Velocidad: ${speed} docs/seg | CPE Válidos: ${validos} | Omitidos/Nube: ${omitidos} | Triaje: ${triage}`;
+
+    // Actualizar resultados en vivo periódicamente (cada 1s) para visualización progresiva
+    const now = Date.now();
+    if (now - lastResultsFetchTime > 1000) {
+      lastResultsFetchTime = now;
+      await obtenerResultados();
+    }
 
     // Si terminó el escaneo
     if (!estado.en_progreso) {
@@ -104,6 +137,8 @@ async function monitorearProgreso() {
       const btn = document.getElementById('btnEscanear');
       btn.innerText = '⚡ Iniciar Escaneo';
       btn.disabled = false;
+      const btnDetener = document.getElementById('btnDetener');
+      if (btnDetener) btnDetener.style.display = 'none';
 
       // Cargar y pintar resultados finales
       await obtenerResultados();
@@ -122,6 +157,7 @@ async function obtenerResultados() {
     docsData = data.comprobantes || [];
     provsData = data.proveedores || [];
     matsData = data.materias || [];
+    incidenciasData = data.incidencias || [];
 
     if (data.ruta_actual) {
       document.getElementById('inputRuta').value = data.ruta_actual;
@@ -135,6 +171,7 @@ async function obtenerResultados() {
     renderizarProveedores(provsData);
     renderizarMaterias(matsData);
     renderizarTriaje(docsData);
+    renderizarOmitidos(incidenciasData);
   } catch (e) {
     console.error('Error cargando resultados:', e);
   }
@@ -179,6 +216,13 @@ function renderizarKPIs(estado, totalProvs, docs) {
   // KPI 6: Triaje
   document.getElementById('kpiTriage').innerText = estado.total_desconocidos || 0;
   document.getElementById('badgeTriageCount').innerText = `(${estado.total_desconocidos || 0})`;
+
+  // KPI 7: Omitidos / Nube
+  const totalOmitidos = estado.total_omitidos || (incidenciasData ? incidenciasData.length : 0);
+  const elKpiOmitidos = document.getElementById('kpiOmitidos');
+  if (elKpiOmitidos) elKpiOmitidos.innerText = totalOmitidos;
+  const elBadgeOmitidos = document.getElementById('badgeOmitidosCount');
+  if (elBadgeOmitidos) elBadgeOmitidos.innerText = `(${totalOmitidos})`;
 }
 
 // ----------------------------------------------------------------------------
@@ -493,6 +537,30 @@ async function exportarExcel() {
     btn.innerText = '📊 Exportar a Excel';
     btn.disabled = false;
   }
+}
+
+// ----------------------------------------------------------------------------
+// RENDERIZADO DE ARCHIVOS OMITIDOS / NUBE
+// ----------------------------------------------------------------------------
+function renderizarOmitidos(incs) {
+  const tbody = document.getElementById('tbodyOmitidos');
+  if (!tbody) return;
+  if (!incs || incs.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: #64748b; padding: 30px;">No hay archivos omitidos. Todos los documentos fueron procesados o no requirieron sincronización.</td></tr>';
+    return;
+  }
+  let html = '';
+  incs.forEach((item, idx) => {
+    let badgeColor = item.tipo_error === 'CLOUD_TIMEOUT' ? '#ef4444' : (item.tipo_error === 'CLOUD_OFFLINE' ? '#a855f7' : '#f59e0b');
+    html += `<tr>
+      <td style="text-align: center; color: #64748b;">${idx + 1}</td>
+      <td style="font-weight: 600; color: #f1f5f9;">${item.nombre_archivo}</td>
+      <td><span style="background: ${badgeColor}22; color: ${badgeColor}; border: 1px solid ${badgeColor}55; padding: 2px 8px; border-radius: 4px; font-size: 11px;">${item.tipo_error}</span></td>
+      <td style="color: #cbd5e1;">${item.motivo}</td>
+      <td style="font-family: monospace; font-size: 11px; color: #94a3b8; word-break: break-all;">${item.ruta}</td>
+    </tr>`;
+  });
+  tbody.innerHTML = html;
 }
 
 // ----------------------------------------------------------------------------

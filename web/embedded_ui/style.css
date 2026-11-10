@@ -105,6 +105,8 @@ h1 { font-size: 20px; font-weight: 700; color: #38bdf8; }
 .btn-primary:hover { background: #1d4ed8; }
 .btn-success { background: #059669; color: #fff; }
 .btn-success:hover { background: #047857; }
+.btn-danger { background: #dc2626; color: #fff; }
+.btn-danger:hover { background: #b91c1c; }
 .btn-secondary { background: #334155; color: #cbd5e1; }
 
 /* Live Progress Bar & 2-Line Ticker */

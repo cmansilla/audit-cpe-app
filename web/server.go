@@ -61,6 +61,7 @@ func (s *ServidorWeb) Iniciar(puerto int) error {
 
 	// Endpoints REST de la API local
 	mux.HandleFunc("/api/scan", s.handleScan)
+	mux.HandleFunc("/api/cancel", s.handleCancel)
 	mux.HandleFunc("/api/progress", s.handleProgress)
 	mux.HandleFunc("/api/results", s.handleResults)
 	mux.HandleFunc("/api/config", s.handleConfig)
@@ -176,18 +177,40 @@ func (s *ServidorWeb) handleScan(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "iniciado": true, "mi_ruc": miRUC})
 }
 
+func (s *ServidorWeb) handleCancel(w http.ResponseWriter, r *http.Request) {
+	s.motorEscaneo.Cancelar()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "mensaje": "Cancelación solicitada"})
+}
+
 func (s *ServidorWeb) handleResults(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
+	estado := s.motorEscaneo.ObtenerEstado()
+	comprobantes := s.comprobantes
+	proveedores := s.proveedores
+	materias := s.materias
+	var incidencias []*models.IncidenciaArchivo
+
+	// Si el escaneo está en curso o terminó, sincronizar con resultados parciales/en vivo del motor
+	pDocs, pIncs, pProvs, pMats := s.motorEscaneo.ObtenerResultadosParciales()
+	if len(pDocs) > len(comprobantes) || estado.EnProgreso {
+		comprobantes = pDocs
+		proveedores = pProvs
+		materias = pMats
+	}
+	incidencias = pIncs
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"ruta_actual":  s.rutaActual,
 		"mi_ruc":       s.miRUC,
-		"estado":       s.motorEscaneo.ObtenerEstado(),
-		"comprobantes": s.comprobantes,
-		"proveedores":  s.proveedores,
-		"materias":     s.materias,
+		"estado":       estado,
+		"comprobantes": comprobantes,
+		"proveedores":  proveedores,
+		"materias":     materias,
+		"incidencias":  incidencias,
 	})
 }
 
