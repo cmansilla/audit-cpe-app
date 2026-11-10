@@ -18,6 +18,10 @@ rules_memory.json
 # Sistema Operativo y editores
 .DS_Store
 Thumbs.db
+WhatsApp*.jpeg
+*.jpeg
+*.jpg
+*.png
 *.swp
 *~
 .idea/

@@ -31,7 +31,7 @@ func main() {
 	dirObjetivo, _ = filepath.Abs(dirObjetivo)
 
 	fmt.Println("================================================================")
-	fmt.Println("           AUDITOR CPE - ESCÁNER & TRIAJE CONTABLE              ")
+	fmt.Println("       AUDITOR CPE v2.0 - ESCÁNER & TRIAJE CONTABLE (CLOUD)     ")
 	fmt.Println("================================================================")
 	fmt.Printf("Directorio objetivo: %s\n", dirObjetivo)
 

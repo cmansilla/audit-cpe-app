@@ -1,23 +1,34 @@
-# Auditor CPE - Sistema Autónomo de Inventario y Triaje Contable
+# Auditor CPE v2.0 - Sistema Autónomo de Inventario y Triaje Contable
 
 <div align="center">
 
+![Version](https://img.shields.io/badge/Version-2.0.0-blue?style=for-the-badge)
 ![Go Version](https://img.shields.io/badge/Go-1.21%2B-00ADD8?style=for-the-badge&logo=go&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue?style=for-the-badge&logo=windows&logoColor=white)
-![Architecture](https://img.shields.io/badge/Architecture-100%25%20Offline%20%7C%20Native-059669?style=for-the-badge)
+![Cloud Resilient](https://img.shields.io/badge/Cloud%20Engine-OneDrive%20%26%20Box%20Ready-059669?style=for-the-badge)
 ![Compliance](https://img.shields.io/badge/SUNAT-CPE%20%26%20Invoices-d97706?style=for-the-badge)
-![License](https://img.shields.io/badge/License-Proprietary-red?style=for-the-badge)
 
-**Motor nativo en Go de ultra-alta velocidad para escanear, validar, clasificar y auditar comprobantes de pago electrónicos (CPE) peruanos e invoices internacionales, sin dependencias externas y 100% offline.**
+**Motor nativo en Go de ultra-alta velocidad para escanear, validar, clasificar y auditar comprobantes de pago electrónicos (CPE) peruanos e invoices internacionales en carpetas locales y en la nube (OneDrive, Box Drive, SharePoint), sin dependencias externas y 100% offline.**
 
+[Novedades v2.0](#-novedades-de-la-versión-20) •
 [Características](#-características-principales) •
 [Arquitectura](#-arquitectura-del-sistema) •
 [Instalación & Compilación](#-instalación-y-compilación) •
 [Uso](#-guía-de-uso) •
-[Formato de Exportación](#-formato-del-reporte-excel-multi-hoja) •
-[Rendimiento](#-benchmarks-y-rendimiento)
+[Formato de Exportación](#-formato-del-reporte-excel-multi-hoja)
 
 </div>
+
+---
+
+## 🚀 Novedades de la Versión 2.0 (Edición Cloud Resiliente)
+
+* **Resiliencia Total contra Bloqueos en la Nube (Box & OneDrive)**: Detección automática de sistemas de archivos virtuales y unidades sincronizadas. Aplica *concurrency throttling* inteligente (2 hilos controlados) para evitar colapsar los controladores de Box/OneDrive.
+* **Timeout Estricto por Documento (4s)**: Si un PDF se encuentra deshidratado en la nube, bloqueado o con corrupción de fuentes, el motor lo omite en 4 segundos sin detener el escaneo general.
+* **Streaming y Poblado Progresivo en Vivo**: La tabla de comprobantes y las métricas KPI se actualizan en pantalla cada segundo mientras el proceso corre, garantizando acceso a los datos procesados en todo momento.
+* **Pestaña 5: Archivos Omitidos / Nube**: Registro exhaustivo con motivo y ruta de todos los archivos que requieren descarga manual o presentaron incidencias de lectura.
+* **Control de Cancelación con Conservación de Datos**: Botón `🛑 Detener` para frenar el escaneo en cualquier punto y exportar a Excel inmediatamente lo procesado.
+* **Detección Win32 Offline**: Detección nativa de atributos de Windows (`FILE_ATTRIBUTE_OFFLINE` / `FILE_ATTRIBUTE_REPARSE_POINT`).
 
 ---
 
