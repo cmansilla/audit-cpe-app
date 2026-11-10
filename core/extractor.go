@@ -98,10 +98,17 @@ func (e *ExtractorCPE) ExtraerDesdePDF(ruta string) (*models.Comprobante, error)
 		return doc, nil
 	}
 
-	// 8. Determinar Giro Comercial y Materia de Gasto
-	giro, materia := e.clasificador.DeterminarGiroYMateria(doc.RUCEmisor, doc.RazonSocial, texto)
+	// 8. Determinar Giro Comercial y Materia de Gasto (con base local SUNAT)
+	giro, materia, rzOficial, estadoSUNAT, condSUNAT := e.clasificador.DeterminarGiroYMateria(doc.RUCEmisor, doc.RazonSocial, texto)
 	doc.GiroComercial = giro
 	doc.MateriaGasto = materia
+	doc.EstadoSUNAT = estadoSUNAT
+	doc.CondicionSUNAT = condSUNAT
+
+	// Si SUNAT nos da la razón social oficial y la extraída es deficiente o vacía, enriquecer
+	if rzOficial != "" && (doc.RazonSocial == "" || len(doc.RazonSocial) < 4 || strings.HasPrefix(doc.RazonSocial, "GROQ-")) {
+		doc.RazonSocial = rzOficial
+	}
 
 	// 9. Extraer Datos del Receptor / Cliente
 	extraerReceptor(texto, tUpper, doc)

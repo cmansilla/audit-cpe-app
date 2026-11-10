@@ -31,22 +31,31 @@ func main() {
 	dirObjetivo, _ = filepath.Abs(dirObjetivo)
 
 	fmt.Println("================================================================")
-	fmt.Println("       AUDITOR CPE v2.0 - ESCÁNER & TRIAJE CONTABLE (CLOUD)     ")
+	fmt.Println("       AUDITOR CPE v2.1 - LOCAL-FIRST & SUNAT DEDUPLICATION     ")
 	fmt.Println("================================================================")
 	fmt.Printf("Directorio objetivo: %s\n", dirObjetivo)
 
-	// Ruta de persistencia de reglas de triaje aprendidas
+	// Ruta de persistencia de reglas de triaje y registro local SUNAT
 	homeDir, _ := os.UserHomeDir()
 	appDataDir := filepath.Join(homeDir, ".audit_cpe")
 	os.MkdirAll(appDataDir, 0755)
 	reglasPath := filepath.Join(appDataDir, "rules_memory.json")
+	sunatCachePath := filepath.Join(appDataDir, "sunat_cache.json")
 
 	// Cargar memoria de reglas previas y RUC titular
 	memoriaProveedores, miRUC := cargarMemoriaReglas(reglasPath)
 	fmt.Printf("RUC Titular configurado: %s\n", miRUC)
 
+	// Inicializar registro local SUNAT y detector de token
+	apiToken := os.Getenv("SUNAT_API_TOKEN")
+	if apiToken == "" {
+		apiToken = os.Getenv("APIS_PERU_TOKEN")
+	}
+	regSUNAT := core.NuevoRegistroSUNAT(sunatCachePath, apiToken)
+
 	// Inicializar núcleo
 	clasificador := core.NuevoClasificadorGiro(memoriaProveedores)
+	clasificador.SetRegistroSUNAT(regSUNAT)
 	extractor := core.NuevoExtractorCPE(clasificador)
 	motor := core.NuevoMotorEscaneo(extractor, clasificador)
 	excelGen := core.NuevoGeneradorExcel()

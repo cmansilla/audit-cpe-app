@@ -41,7 +41,7 @@ func (g *GeneradorExcel) ExportarAExcel(rutaSalida string, docs []*models.Compro
 	hojaCompras := "Registro_Compras"
 	f.SetSheetName("Sheet1", hojaCompras)
 
-	headersCompras := []string{"#", "ID", "Tipo Documento", "Serie", "Número", "Fecha Emisión", "RUC Proveedor", "Proveedor / Razón Social", "Giro Comercial", "Materia de Gasto", "Moneda", "Subtotal", "IGV (18%)", "Total a Pagar", "Bancarización", "Detracción", "Ruta Archivo"}
+	headersCompras := []string{"#", "ID", "Tipo Documento", "Serie", "Número", "Fecha Emisión", "RUC Proveedor", "Proveedor / Razón Social", "Giro Comercial", "Materia de Gasto", "Estado SUNAT", "Condición SUNAT", "Moneda", "Subtotal", "IGV (18%)", "Total a Pagar", "Bancarización", "Detracción", "Ruta Archivo"}
 	for colIdx, h := range headersCompras {
 		celda, _ := excelize.CoordinatesToCellName(colIdx+1, 1)
 		f.SetCellValue(hojaCompras, celda, h)
@@ -64,26 +64,28 @@ func (g *GeneradorExcel) ExportarAExcel(rutaSalida string, docs []*models.Compro
 		f.SetCellValue(hojaCompras, fmt.Sprintf("H%d", r), d.RazonSocial)
 		f.SetCellValue(hojaCompras, fmt.Sprintf("I%d", r), d.GiroComercial)
 		f.SetCellValue(hojaCompras, fmt.Sprintf("J%d", r), d.MateriaGasto)
-		f.SetCellValue(hojaCompras, fmt.Sprintf("K%d", r), d.Moneda)
-		f.SetCellValue(hojaCompras, fmt.Sprintf("L%d", r), d.Subtotal)
-		f.SetCellValue(hojaCompras, fmt.Sprintf("M%d", r), d.IGV)
-		f.SetCellValue(hojaCompras, fmt.Sprintf("N%d", r), d.Total)
+		f.SetCellValue(hojaCompras, fmt.Sprintf("K%d", r), d.EstadoSUNAT)
+		f.SetCellValue(hojaCompras, fmt.Sprintf("L%d", r), d.CondicionSUNAT)
+		f.SetCellValue(hojaCompras, fmt.Sprintf("M%d", r), d.Moneda)
+		f.SetCellValue(hojaCompras, fmt.Sprintf("N%d", r), d.Subtotal)
+		f.SetCellValue(hojaCompras, fmt.Sprintf("O%d", r), d.IGV)
+		f.SetCellValue(hojaCompras, fmt.Sprintf("P%d", r), d.Total)
 		if d.AlertaBancariz {
-			f.SetCellValue(hojaCompras, fmt.Sprintf("O%d", r), "OBLIGATORIA (>S/3.5k o $1k)")
+			f.SetCellValue(hojaCompras, fmt.Sprintf("Q%d", r), "OBLIGATORIA (>S/3.5k o $1k)")
 		} else {
-			f.SetCellValue(hojaCompras, fmt.Sprintf("O%d", r), "NO")
+			f.SetCellValue(hojaCompras, fmt.Sprintf("Q%d", r), "NO")
 		}
 		if d.AlertaDetracc {
-			f.SetCellValue(hojaCompras, fmt.Sprintf("P%d", r), "SUJETO A SPOT (>S/700)")
+			f.SetCellValue(hojaCompras, fmt.Sprintf("R%d", r), "SUJETO A SPOT (>S/700)")
 		} else {
-			f.SetCellValue(hojaCompras, fmt.Sprintf("P%d", r), "NO")
+			f.SetCellValue(hojaCompras, fmt.Sprintf("R%d", r), "NO")
 		}
-		f.SetCellValue(hojaCompras, fmt.Sprintf("Q%d", r), d.RutaArchivo)
+		f.SetCellValue(hojaCompras, fmt.Sprintf("S%d", r), d.RutaArchivo)
 
 		if d.Moneda == "USD" {
-			f.SetCellStyle(hojaCompras, fmt.Sprintf("N%d", r), fmt.Sprintf("N%d", r), currencyUSDStyle)
+			f.SetCellStyle(hojaCompras, fmt.Sprintf("P%d", r), fmt.Sprintf("P%d", r), currencyUSDStyle)
 		} else {
-			f.SetCellStyle(hojaCompras, fmt.Sprintf("N%d", r), fmt.Sprintf("N%d", r), currencyStyle)
+			f.SetCellStyle(hojaCompras, fmt.Sprintf("P%d", r), fmt.Sprintf("P%d", r), currencyStyle)
 		}
 		comprasIdx++
 	}

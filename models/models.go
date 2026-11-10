@@ -42,6 +42,8 @@ type Comprobante struct {
 	HashSHA256     string        `json:"hash_sha256"`
 	EsDuplicado    bool          `json:"es_duplicado"`
 	AlertaAritm    bool          `json:"alerta_aritmetica"`
+	EstadoSUNAT    string        `json:"estado_sunat"`    // "ACTIVO", "BAJA", etc.
+	CondicionSUNAT string        `json:"condicion_sunat"` // "HABIDO", "NO HABIDO", etc.
 	TextoPreview   string        `json:"texto_preview"`
 	FechaProceso   time.Time     `json:"fecha_proceso"`
 }
