@@ -26,9 +26,19 @@ func main() {
 	// Si no se especifica ruta, usar directorio de trabajo actual
 	dirObjetivo := *rutaScan
 	if dirObjetivo == "" {
-		dirObjetivo, _ = os.Getwd()
+		var errWd error
+		dirObjetivo, errWd = os.Getwd()
+		if errWd != nil {
+			fmt.Fprintf(os.Stderr, "Error obteniendo directorio de trabajo: %v\n", errWd)
+			os.Exit(1)
+		}
 	}
-	dirObjetivo, _ = filepath.Abs(dirObjetivo)
+	absDir, errAbs := filepath.Abs(dirObjetivo)
+	if errAbs != nil {
+		fmt.Fprintf(os.Stderr, "Error resolviendo ruta absoluta: %v\n", errAbs)
+		os.Exit(1)
+	}
+	dirObjetivo = absDir
 
 	fmt.Println("================================================================")
 	fmt.Println("       AUDITOR CPE v2.1 - LOCAL-FIRST & SUNAT DEDUPLICATION     ")
@@ -36,9 +46,14 @@ func main() {
 	fmt.Printf("Directorio objetivo: %s\n", dirObjetivo)
 
 	// Ruta de persistencia de reglas de triaje y registro local SUNAT
-	homeDir, _ := os.UserHomeDir()
+	homeDir, errHome := os.UserHomeDir()
+	if errHome != nil {
+		homeDir = "."
+	}
 	appDataDir := filepath.Join(homeDir, ".audit_cpe")
-	os.MkdirAll(appDataDir, 0755)
+	if errMk := os.MkdirAll(appDataDir, 0755); errMk != nil {
+		fmt.Fprintf(os.Stderr, "Advertencia: no se pudo crear directorio de configuración %s: %v\n", appDataDir, errMk)
+	}
 	reglasPath := filepath.Join(appDataDir, "rules_memory.json")
 	sunatCachePath := filepath.Join(appDataDir, "sunat_cache.json")
 

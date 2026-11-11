@@ -147,8 +147,30 @@ func (s *ServidorWeb) handleScan(w http.ResponseWriter, r *http.Request) {
 
 	ruta := req.Ruta
 	if ruta == "" {
-		ruta, _ = os.Getwd()
+		var errWd error
+		ruta, errWd = os.Getwd()
+		if errWd != nil {
+			http.Error(w, "No se pudo determinar directorio actual: "+errWd.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
+
+	cleanRuta := filepath.Clean(ruta)
+	// Prevenir escaneo de directorios raíz y pseudoficheros de sistema (CWE-400)
+	rutasProhibidas := []string{"/", "/etc", "/proc", "/sys", "/dev", "/boot", "/root"}
+	for _, rp := range rutasProhibidas {
+		if cleanRuta == rp {
+			http.Error(w, fmt.Sprintf("Acceso denegado: no se permite escanear directorios de sistema (%s)", cleanRuta), http.StatusForbidden)
+			return
+		}
+	}
+
+	info, errStat := os.Stat(cleanRuta)
+	if errStat != nil || !info.IsDir() {
+		http.Error(w, "La ruta especificada no existe o no es un directorio válido", http.StatusBadRequest)
+		return
+	}
+	ruta = cleanRuta
 
 	s.mu.Lock()
 	if req.MiRUC != "" {
@@ -221,8 +243,28 @@ func (s *ServidorWeb) handleServePDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cleanRuta := filepath.Clean(ruta)
+	if strings.ToLower(filepath.Ext(cleanRuta)) != ".pdf" {
+		http.Error(w, "Solo se permite visualizar archivos con extensión .pdf", http.StatusBadRequest)
+		return
+	}
+
+	s.mu.RLock()
+	baseDir := s.rutaActual
+	s.mu.RUnlock()
+
+	// Si hay directorio de escaneo activo, restringir el acceso a ese árbol (CWE-22)
+	if baseDir != "" {
+		cleanBase := filepath.Clean(baseDir)
+		rel, err := filepath.Rel(cleanBase, cleanRuta)
+		if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			http.Error(w, "Acceso denegado: el archivo se encuentra fuera del directorio de trabajo", http.StatusForbidden)
+			return
+		}
+	}
+
 	// Sanitización y apertura del archivo PDF
-	f, err := os.Open(ruta)
+	f, err := os.Open(cleanRuta)
 	if err != nil {
 		http.Error(w, "Archivo no encontrado o inaccesible", http.StatusNotFound)
 		return
@@ -230,7 +272,7 @@ func (s *ServidorWeb) handleServePDF(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", "inline; filename="+filepath.Base(ruta))
+	w.Header().Set("Content-Disposition", "inline; filename="+filepath.Base(cleanRuta))
 	io.Copy(w, f)
 }
 
